@@ -1,10 +1,14 @@
 package com.example.firstthesisdraft;
 
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.widget.Button;
 import android.widget.Switch;
 import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.NotificationCompat;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
@@ -25,24 +29,26 @@ public class pHActivity extends AppCompatActivity {
 
     private DatabaseReference phReference;
 
-    private float minPh = 6.0f; // Initial minimum value
-    private float maxPh = 8.0f; // Initial maximum value
+    private float minPh = 6.0f;
+    private float maxPh = 8.0f;
+    private float currentPh = 7.0f;
+
+    private static final String CHANNEL_ID = "ph_alerts";
+    private static final int NOTIFICATION_ID_LOW = 9;
+    private static final int NOTIFICATION_ID_HIGH = 10;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_ph);
 
-        // Initialize Firebase App
         if (FirebaseApp.getApps(this).isEmpty()) {
             FirebaseApp.initializeApp(this);
         }
 
-        // Initialize Firebase Database reference for pH (placeholder, as pH isn't sent by Arduino)
         FirebaseDatabase database = FirebaseDatabase.getInstance();
-        phReference = database.getReference("sensor_data/readings/ph"); // Placeholder path
+        phReference = database.getReference("sensor_data/readings/ph");
 
-        // Initialize UI components
         phValueBig = findViewById(R.id.phValueBig);
         phMin = findViewById(R.id.phMin);
         phMax = findViewById(R.id.phMax);
@@ -52,19 +58,21 @@ public class pHActivity extends AppCompatActivity {
         phMaxDec = findViewById(R.id.phMaxDec);
         phAuto = findViewById(R.id.phAuto);
 
-        // Set initial values
+        createNotificationChannel();
+
         phMin.setText(String.format("%.1f", minPh));
         phMax.setText(String.format("%.1f", maxPh));
 
-        // Add ValueEventListener for real-time pH updates (placeholder)
         phReference.addValueEventListener(new ValueEventListener() {
             @Override
             public void onDataChange(DataSnapshot dataSnapshot) {
                 Float ph = dataSnapshot.getValue(Float.class);
                 if (ph != null) {
+                    currentPh = ph;
                     phValueBig.setText(String.format("%.1f", ph));
+                    checkPhAndNotify();
                 } else {
-                    phValueBig.setText("N/A"); // No pH data from Arduino yet
+                    phValueBig.setText("N/A");
                 }
             }
 
@@ -74,39 +82,78 @@ public class pHActivity extends AppCompatActivity {
             }
         });
 
-        // Button click listeners for minimum pH
         phMinInc.setOnClickListener(v -> {
-            minPh += 0.1f; // Smaller increments for pH
+            minPh += 0.1f;
             if (minPh > maxPh) minPh = maxPh;
             phMin.setText(String.format("%.1f", minPh));
+            checkPhAndNotify();
         });
 
         phMinDec.setOnClickListener(v -> {
-            minPh -= 0.1f; // Smaller decrements for pH
-            if (minPh < 0.0f) minPh = 0.0f; // Lower bound for pH
+            minPh -= 0.1f;
+            if (minPh < 0.0f) minPh = 0.0f;
             phMin.setText(String.format("%.1f", minPh));
+            checkPhAndNotify();
         });
 
-        // Button click listeners for maximum pH
         phMaxInc.setOnClickListener(v -> {
-            maxPh += 0.1f; // Smaller increments for pH
-            if (maxPh < minPh) maxPh = minPh;
+            maxPh += 0.1f;
+            if (maxPh > 14.0f) maxPh = 14.0f;
             phMax.setText(String.format("%.1f", maxPh));
+            checkPhAndNotify();
         });
 
         phMaxDec.setOnClickListener(v -> {
-            maxPh -= 0.1f; // Smaller decrements for pH
-            if (maxPh > 14.0f) maxPh = 14.0f; // Upper bound for pH
+            maxPh -= 0.1f;
+            if (maxPh < minPh) maxPh = minPh;
             phMax.setText(String.format("%.1f", maxPh));
+            checkPhAndNotify();
         });
 
-        // Optional: Handle Switch (e.g., toggle automatic control)
         phAuto.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (isChecked) {
-                // Implement automatic control logic here
-            } else {
-                // Manual mode
-            }
+            // pH has no actuators, only notifications
+            checkPhAndNotify();
         });
+    }
+
+    private void checkPhAndNotify() {
+        // Only send notifications (no actuators for pH)
+
+        if (currentPh < minPh) {
+            sendNotification("pH Alert",
+                    "pH level is below minimum (" + String.format("%.1f", minPh) + ")",
+                    NOTIFICATION_ID_LOW);
+        }
+
+        if (currentPh > maxPh) {
+            sendNotification("pH Alert",
+                    "pH level is above maximum (" + String.format("%.1f", maxPh) + ")",
+                    NOTIFICATION_ID_HIGH);
+        }
+    }
+
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            CharSequence name = "pH Alerts";
+            String description = "Notifications for pH level thresholds";
+            int importance = NotificationManager.IMPORTANCE_HIGH;
+            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, name, importance);
+            channel.setDescription(description);
+
+            NotificationManager notificationManager = getSystemService(NotificationManager.class);
+            notificationManager.createNotificationChannel(channel);
+        }
+    }
+
+    private void sendNotification(String title, String message, int notificationId) {
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setContentTitle(title)
+                .setContentText(message)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true);
+
+        NotificationManager notificationManager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        notificationManager.notify(notificationId, builder.build());
     }
 }
